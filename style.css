@@ -1,0 +1,1025 @@
+/* ==========================================================================
+   PVグラフ 熱力学シミュレーター
+   Color Universal Design (Okabe-Ito) + Dense Instrumentation Layout
+   ========================================================================== */
+:root {
+  --bg: #eef1f4;
+  --surface: #ffffff;
+  --surface-sub: #f6f8fa;
+  --border: #d0d7de;
+  --border-light: #e5e9ef;
+  --text: #1f2328;
+  --text-muted: #59636e;
+
+  /* Okabe-Ito CUD Palette (WCAG AA contrast-checked) */
+  --c-isochoric: #0072B2;   /* Blue */
+  --c-isobaric:  #D55E00;   /* Vermillion */
+  --c-isothermal:#008560;   /* Bluish Green (darkened slightly for white-text AA) */
+  --c-adiabatic: #8E4172;   /* Reddish Purple (darkened slightly for white-text AA) */
+
+  --c-heat:      #D55E00;
+  --c-cool:      #0072B2;
+  --c-work-pos:  #008560;
+  --c-work-neg:  #8E4172;
+
+  --header-h: 40px;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
+  background: var(--border);
+  color: var(--text);
+  line-height: 1.25;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  overscroll-behavior: none;
+  padding:
+    env(safe-area-inset-top, 0px)
+    env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px)
+    env(safe-area-inset-left, 0px);
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* ===== Header (Compact Instrumentation Toolbar) ===== */
+.app-header {
+  height: var(--header-h);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+  background: var(--surface-sub);
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+
+.header-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.header-title h1 {
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.meta-unit {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.preset-select {
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 186px;
+}
+
+/* ===== Buttons (Crisp, Flat, High-Density) ===== */
+.btn {
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 4px 9px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.1s ease, opacity 0.1s ease, transform 0.05s ease;
+  touch-action: manipulation;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.btn:disabled {
+  opacity: 0.34;
+  cursor: not-allowed;
+}
+
+.btn:focus-visible,
+.preset-select:focus-visible,
+.view-toggle-btn:focus-visible,
+.nav-step-btn:focus-visible,
+.summary-eff-btn:focus-visible {
+  outline: 2px solid var(--c-isochoric);
+  outline-offset: 1px;
+}
+
+.btn-ghost {
+  height: 28px;
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: #eaeef2;
+}
+
+.btn-primary {
+  background: #1f2328;
+  color: #ffffff;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #32383f;
+}
+
+.btn-primary.playing {
+  background: var(--c-heat);
+}
+
+/* ===== Main Grid: 1px 罫線分割の計測ボード（二重枠・外周余白ゼロ） ===== */
+.app-main {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 29%) minmax(0, 43%) minmax(0, 28%);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "cyl graph bar"
+    "status controls controls";
+  gap: 1px;
+  background: var(--border);
+}
+
+.pane {
+  background: var(--surface);
+  min-width: 0;
+  min-height: 0;
+}
+
+.cylinder-panel {
+  grid-area: cyl;
+  display: flex;
+  flex-direction: column;
+}
+
+.status-panel {
+  grid-area: status;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: var(--surface-sub);
+}
+
+.graph-panel {
+  grid-area: graph;
+  display: flex;
+  flex-direction: column;
+}
+
+.bar-panel {
+  grid-area: bar;
+  display: flex;
+  flex-direction: column;
+}
+
+.controls-panel {
+  grid-area: controls;
+  background: var(--surface-sub);
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+/* ===== Pane Header (Compact Bar) ===== */
+.pane-head {
+  height: 30px;
+  padding: 0 8px;
+  background: var(--surface-sub);
+  border-bottom: 1px solid var(--border-light);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.pane-head h2 {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* Process Tag */
+.process-tag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.tag-idle       { background: #eaeef2; color: var(--text-muted); }
+.tag-isochoric  { background: #e6f2fa; color: #005a8d; border-color: #b5d8ef; }
+.tag-isobaric   { background: #fdf0e6; color: #a84900; border-color: #f3c8a6; }
+.tag-isothermal { background: #e6f5f0; color: #006b4d; border-color: #a8decb; }
+.tag-adiabatic  { background: #f6ecf3; color: #703059; border-color: #ddb8d0; }
+
+/* ===== PVグラフ上部の過程遷移バー ===== */
+.process-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding: 4px 8px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-light);
+  min-height: 28px;
+  flex-shrink: 0;
+  scrollbar-width: none;
+}
+
+.process-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.nav-empty {
+  font-size: 0.69rem;
+  color: #8c959f;
+  font-weight: 600;
+}
+
+.nav-step-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface-sub);
+  color: var(--text);
+  border-radius: 4px;
+  padding: 2px 7px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  touch-action: manipulation;
+}
+
+.nav-step-btn:hover {
+  background: #eaeef2;
+}
+
+.nav-step-btn .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.nav-step-btn.active {
+  background: #1f2328;
+  color: #ffffff;
+  border-color: #1f2328;
+}
+
+/* ===== Canvas Wrapper (余白ゼロでペイン全面を使用) ===== */
+.canvas-wrap {
+  position: relative;
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.canvas-wrap canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.pv-wrap canvas {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* ===== 右側パネル：トグル＆棒グラフ＆全体表 ===== */
+.bar-head {
+  gap: 5px;
+}
+
+.view-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+.view-toggle-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.71rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.view-toggle-btn + .view-toggle-btn {
+  border-left: 1px solid var(--border);
+}
+
+.view-toggle-btn.active {
+  background: #1f2328;
+  color: #ffffff;
+}
+
+.law-formula {
+  font-family: "Cambria Math", "Times New Roman", Georgia, serif;
+  font-style: italic;
+  font-weight: 700;
+  font-size: 0.82rem;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.scope-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 全体表ビュー（ペイン内フル幅・余白ゼロ） */
+.summary-table-wrap {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  background: var(--surface);
+}
+
+.energy-table-view {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.energy-table-view th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-sub);
+  color: var(--text-muted);
+  font-weight: 700;
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.energy-table-view th:first-child {
+  text-align: left;
+  padding-left: 8px;
+}
+
+.energy-table-view td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--border-light);
+  text-align: right;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.energy-table-view td:first-child {
+  text-align: left;
+  padding-left: 8px;
+}
+
+.energy-table-view tbody tr.step-row {
+  cursor: pointer;
+}
+
+.energy-table-view tbody tr.step-row:hover {
+  background: var(--surface-sub);
+}
+
+.energy-table-view tbody tr.step-row.active {
+  background: #edf5fc;
+}
+
+.energy-table-view tbody tr.total-row td {
+  border-top: 1.5px solid #8c959f;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-sub);
+  font-weight: 800;
+  color: var(--text);
+}
+
+/* ② 熱効率タップ時のセルハイライト（Q_in と W_net） */
+.cell-hl-qin {
+  background: #fff1e6 !important;
+  box-shadow: inset 0 0 0 1.5px var(--c-heat);
+}
+
+.cell-hl-wnet {
+  background: #e6f6f0 !important;
+  box-shadow: inset 0 0 0 1.5px var(--c-work-pos);
+}
+
+.step-cell-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.step-cell-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.val-pos { color: var(--c-heat); }
+.val-neg { color: var(--c-cool); }
+.val-work-pos { color: var(--c-work-pos); }
+.val-work-neg { color: var(--c-work-neg); }
+.val-zero { color: #8c959f; }
+
+.table-empty {
+  text-align: center !important;
+  color: #8c959f;
+  padding: 18px 8px !important;
+  font-weight: 600 !important;
+}
+
+/* ② 熱効率の計算式パネル */
+.eff-formula-box {
+  flex-shrink: 0;
+  background: #f8fafc;
+  border-top: 1px solid var(--border);
+  padding: 6px 8px;
+}
+
+.eff-formula-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 3px;
+}
+
+.eff-formula-title {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.eff-close-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 3px;
+}
+
+.eff-formula-body {
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.eff-eq-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.eff-pill-w {
+  background: #e6f6f0;
+  color: var(--c-work-pos);
+  border: 1px solid #a8decb;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-weight: 800;
+}
+
+.eff-pill-q {
+  background: #fff1e6;
+  color: var(--c-heat);
+  border: 1px solid #f3c8a6;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-weight: 800;
+}
+
+.eff-result {
+  font-weight: 900;
+  color: var(--text);
+}
+
+/* Cycle Summary（ペイン下端に密着、余白ゼロ） */
+.cycle-summary {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--border);
+  background: var(--surface-sub);
+}
+
+.summary-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 2px;
+  min-width: 0;
+}
+
+.summary-item + .summary-item {
+  border-left: 1px solid var(--border-light);
+}
+
+.summary-item span {
+  font-size: 0.63rem;
+  color: var(--text-muted);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.summary-item strong {
+  font-size: 0.76rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.summary-eff-btn {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.1s ease;
+}
+
+.summary-eff-btn:not(:disabled) {
+  background: #f0f6fb;
+}
+
+.summary-eff-btn:not(:disabled):hover {
+  background: #e2eef8;
+}
+
+.summary-eff-btn:not(:disabled) span {
+  color: var(--c-isochoric);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.summary-eff-btn.active {
+  background: #1f2328 !important;
+}
+
+.summary-eff-btn.active span,
+.summary-eff-btn.active strong {
+  color: #ffffff !important;
+}
+
+.summary-eff-btn:disabled {
+  cursor: default;
+}
+
+.text-heat { color: var(--c-heat); }
+.text-cool { color: var(--c-cool); }
+.text-work { color: var(--c-work-pos); }
+
+/* ===== State Strip (Flush Grid) ===== */
+.state-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-bottom: 1px solid var(--border-light);
+  background: var(--surface);
+}
+
+.state-cell {
+  padding: 5px 3px;
+  text-align: center;
+  min-width: 0;
+}
+
+.state-cell + .state-cell {
+  border-left: 1px solid var(--border-light);
+}
+
+.state-label {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  font-weight: 800;
+  margin-right: 3px;
+}
+
+.state-val {
+  font-size: 0.88rem;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.state-val small {
+  font-size: 0.64rem;
+  color: var(--text-muted);
+  font-weight: 600;
+  margin-left: 1px;
+}
+
+.t0-sub {
+  font-size: 0.62rem;
+  color: var(--text-muted);
+  font-weight: 600;
+  margin-left: 3px;
+}
+
+/* ===== Engine Bar ===== */
+.engine-bar {
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.engine-play-btn {
+  padding: 5px 10px;
+  min-width: 82px;
+  flex-shrink: 0;
+}
+
+.speed-control {
+  flex: 1;
+  min-width: 55px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.speed-control strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.speed-control input[type="range"] {
+  width: 100%;
+  height: 15px;
+  accent-color: #1f2328;
+}
+
+.cycle-badge {
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: #eaeef2;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cycle-badge.closed {
+  background: #e6f5f0;
+  color: #006b4d;
+  border: 1px solid #a8decb;
+}
+
+/* ===== Graph Toggles ===== */
+.graph-toggles {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.toggle-chip input {
+  accent-color: var(--c-isochoric);
+}
+
+/* ===== Controls Grid ===== */
+.controls-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.control-group {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 4px 5px;
+  min-width: 0;
+}
+
+.group-title {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 800;
+  margin-bottom: 3px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.group-isochoric .group-title { color: var(--c-isochoric); }
+.group-isobaric .group-title  { color: var(--c-isobaric); }
+.group-isothermal .group-title{ color: var(--c-isothermal); }
+.group-adiabatic .group-title { color: var(--c-adiabatic); }
+
+.btn-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.btn-step {
+  padding: 7px 2px;
+  font-size: 0.75rem;
+  color: #ffffff;
+  border-radius: 4px;
+  min-width: 0;
+}
+
+.btn-isochoric  { background: var(--c-isochoric); }
+.btn-isobaric   { background: var(--c-isobaric); }
+.btn-isothermal { background: var(--c-isothermal); }
+.btn-adiabatic  { background: var(--c-adiabatic); }
+
+/* ===== Tablet Portrait (iPad縦 768x1024 等) ===== */
+@media (max-width: 960px) and (orientation: portrait), (max-width: 820px) {
+  .app-main {
+    grid-template-columns: minmax(0, 42%) minmax(0, 58%);
+    grid-template-rows: minmax(0, 1.1fr) auto auto minmax(0, 0.9fr);
+    grid-template-areas:
+      "cyl graph"
+      "status status"
+      "controls controls"
+      "bar bar";
+  }
+
+  .status-panel {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+  }
+
+  .state-strip {
+    border-bottom: none;
+    border-right: 1px solid var(--border-light);
+    height: 100%;
+    align-items: center;
+  }
+
+  .controls-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  .t0-sub,
+  .cycle-badge {
+    display: none;
+  }
+}
+
+/* ===== Smartphone (<= 560px) ===== */
+@media (max-width: 560px) {
+  :root {
+    --header-h: 38px;
+  }
+
+  .app-header {
+    padding: 0 6px;
+    gap: 4px;
+  }
+
+  .header-title h1 {
+    font-size: 0.82rem;
+  }
+
+  .meta-unit {
+    display: none;
+  }
+
+  .preset-select {
+    height: 26px;
+    max-width: 112px;
+    font-size: 0.7rem;
+  }
+
+  .btn {
+    padding: 3px 6px;
+    font-size: 0.7rem;
+  }
+
+  .btn-ghost {
+    height: 26px;
+  }
+
+  .app-main {
+    grid-template-columns: minmax(0, 42%) minmax(0, 58%);
+    grid-template-rows: minmax(0, 1.05fr) auto auto minmax(0, 0.95fr);
+  }
+
+  .pane-head {
+    height: 26px;
+    padding: 0 6px;
+  }
+
+  .pane-head h2 {
+    font-size: 0.72rem;
+  }
+
+  .process-tag,
+  .toggle-chip {
+    font-size: 0.62rem;
+  }
+
+  .process-nav {
+    padding: 3px 6px;
+    min-height: 24px;
+  }
+
+  .nav-step-btn {
+    padding: 1px 5px;
+    font-size: 0.65rem;
+  }
+
+  .status-panel {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .state-strip {
+    border-right: none;
+    border-bottom: 1px solid var(--border-light);
+  }
+
+  .state-cell {
+    padding: 3px 2px;
+  }
+
+  .state-val {
+    font-size: 0.74rem;
+  }
+
+  .engine-bar {
+    padding: 4px 6px;
+    gap: 6px;
+  }
+
+  .engine-play-btn {
+    padding: 4px 7px;
+    min-width: 64px;
+    font-size: 0.69rem;
+  }
+
+  .controls-panel {
+    padding: 4px 5px;
+  }
+
+  .controls-grid {
+    gap: 4px;
+  }
+
+  .control-group {
+    padding: 3px 4px;
+  }
+
+  .group-title {
+    font-size: 0.63rem;
+    margin-bottom: 2px;
+  }
+
+  .btn-step {
+    padding: 6px 2px;
+    font-size: 0.71rem;
+  }
+
+  .law-formula {
+    font-size: 0.72rem;
+  }
+
+  .scope-label {
+    display: none;
+  }
+
+  .energy-table-view {
+    font-size: 0.7rem;
+  }
+
+  .energy-table-view th,
+  .energy-table-view td {
+    padding: 4px 4px;
+  }
+
+  .eff-formula-body {
+    font-size: 0.68rem;
+  }
+
+  .summary-item {
+    padding: 4px 1px;
+  }
+
+  .summary-item span {
+    font-size: 0.58rem;
+  }
+
+  .summary-item strong {
+    font-size: 0.68rem;
+  }
+}
+
+@media (max-height: 500px) {
+  html, body {
+    height: auto;
+    min-height: 100dvh;
+    overflow-y: auto;
+  }
+
+  .cylinder-panel,
+  .graph-panel,
+  .bar-panel {
+    min-height: 260px;
+  }
+}

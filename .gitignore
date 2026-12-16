@@ -1,0 +1,12 @@
+# Reference / local materials
+*.pdf
+.status
+
+# OS / Editor / Logs
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+.vscode/
+.idea/
+node_modules/

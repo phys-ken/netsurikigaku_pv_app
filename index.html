@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>PVグラフ 熱力学シミュレーター</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-title">
+      <h1>PVグラフ 熱力学</h1>
+      <span class="meta-unit">単原子分子理想気体</span>
+    </div>
+    <div class="header-actions">
+      <select id="presetSelect" class="preset-select" aria-label="サイクルのプリセット">
+        <option value="">プリセットを選択…</option>
+        <option value="rect_basic">基本サイクル（定積＋定圧）</option>
+        <option value="rect_large">高出力サイクル</option>
+        <option value="iso_cycle">等温入りサイクル</option>
+        <option value="otto">オットーサイクル（ガソリン）</option>
+        <option value="diesel">ディーゼルサイクル</option>
+        <option value="stirling">スターリングサイクル</option>
+        <option value="carnot">カルノーサイクル</option>
+      </select>
+      <button id="btnUndo" class="btn btn-ghost" title="1過程戻す" disabled>↩ 戻す</button>
+      <button id="btnReset" class="btn btn-ghost" title="リセット">↻ リセット</button>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <!-- 左上：シリンダー＆ピストン -->
+    <section class="pane cylinder-panel">
+      <div class="pane-head">
+        <h2>シリンダー</h2>
+        <span id="processTag" class="process-tag tag-idle">初期状態</span>
+      </div>
+      <div class="canvas-wrap cylinder-wrap" id="cylinderWrap">
+        <canvas id="cylinderCanvas"></canvas>
+      </div>
+    </section>
+
+    <!-- 左下（スマホでは2段目全幅）：状態量＆再生バー -->
+    <section class="pane status-panel">
+      <div class="state-strip">
+        <div class="state-cell">
+          <span class="state-label">P</span>
+          <span class="state-val"><strong id="valP">1.0</strong><small>Pa</small></span>
+        </div>
+        <div class="state-cell">
+          <span class="state-label">V</span>
+          <span class="state-val"><strong id="valV">1.0</strong><small>m³</small></span>
+        </div>
+        <div class="state-cell">
+          <span class="state-label">T</span>
+          <span class="state-val"><strong id="valT">100</strong><small>K</small><span class="t0-sub" id="valT0">1.0T₀</span></span>
+        </div>
+      </div>
+
+      <div class="engine-bar">
+        <button id="btnPlay" class="btn btn-primary engine-play-btn" disabled>▶ 再生</button>
+        <label class="speed-control">
+          <span>速度 <strong id="speedLabel">1.0x</strong></span>
+          <input type="range" id="speedSlider" min="0.5" max="10" step="0.5" value="1">
+        </label>
+        <span id="cycleBadge" class="cycle-badge">未閉合</span>
+      </div>
+    </section>
+
+    <!-- 中央上：PVグラフ＋上部の過程遷移ボタン -->
+    <section class="pane graph-panel">
+      <div class="pane-head">
+        <h2>P–V グラフ</h2>
+        <div class="graph-toggles">
+          <label class="toggle-chip">
+            <input type="checkbox" id="chkIsotherm" checked>
+            <span>等温線</span>
+          </label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="chkWorkArea" checked>
+            <span>仕事</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="process-nav" id="processNav">
+        <span class="nav-empty">過程を追加すると A→B のように表示されます</span>
+      </div>
+
+      <div class="canvas-wrap pv-wrap" id="pvWrap">
+        <canvas id="pvCanvas"></canvas>
+      </div>
+    </section>
+
+    <!-- 右上：棒グラフ ↔ 全体表 トグル -->
+    <section class="pane bar-panel">
+      <div class="pane-head bar-head">
+        <div class="view-toggle" role="tablist" aria-label="表示切替">
+          <button type="button" id="tabBar" class="view-toggle-btn active" role="tab" aria-selected="true">棒グラフ</button>
+          <button type="button" id="tabTable" class="view-toggle-btn" role="tab" aria-selected="false">全体表</button>
+        </div>
+        <span class="law-formula">Q = ΔU + W<sub>out</sub></span>
+        <span id="barScopeLabel" class="scope-label">初期状態</span>
+      </div>
+
+      <!-- 棒グラフビュー -->
+      <div class="canvas-wrap bar-wrap" id="barWrap">
+        <canvas id="barCanvas"></canvas>
+      </div>
+
+      <!-- 全体表ビュー -->
+      <div class="summary-table-wrap hidden" id="tableWrap">
+        <table class="energy-table-view">
+          <thead>
+            <tr>
+              <th>過程</th>
+              <th>Q [J]</th>
+              <th>ΔU [J]</th>
+              <th>W<sub>out</sub> [J]</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+
+      <!-- ② 熱効率の計算式パネル（熱効率タップ時に展開） -->
+      <div class="eff-formula-box hidden" id="effFormulaBox">
+        <div class="eff-formula-head">
+          <span class="eff-formula-title">熱効率の計算</span>
+          <button type="button" id="btnCloseEff" class="eff-close-btn" aria-label="閉じる">×</button>
+        </div>
+        <div class="eff-formula-body" id="effFormulaBody"></div>
+      </div>
+
+      <!-- サイクルサマリー（下端に隙間なく密着） -->
+      <div class="cycle-summary">
+        <div class="summary-item">
+          <span>Q<sub>in</sub></span>
+          <strong id="sumQin" class="text-heat">0.0 J</strong>
+        </div>
+        <div class="summary-item">
+          <span>Q<sub>out</sub></span>
+          <strong id="sumQout" class="text-cool">0.0 J</strong>
+        </div>
+        <div class="summary-item">
+          <span>W<sub>net</sub></span>
+          <strong id="sumWnet" class="text-work">0.0 J</strong>
+        </div>
+        <button type="button" class="summary-item summary-eff-btn" id="btnEffDetail" disabled title="タップして計算式と該当セルを表示">
+          <span>熱効率 e</span>
+          <strong id="sumEff">—</strong>
+        </button>
+      </div>
+    </section>
+
+    <!-- 右下：操作ボタン群 -->
+    <section class="pane controls-panel">
+      <div class="controls-grid">
+        <div class="control-group group-isochoric">
+          <span class="group-title">定積（V一定）</span>
+          <div class="btn-pair">
+            <button id="btnPUp" class="btn btn-step btn-isochoric">↑ P+1</button>
+            <button id="btnPDown" class="btn btn-step btn-isochoric">↓ P−1</button>
+          </div>
+        </div>
+
+        <div class="control-group group-isobaric">
+          <span class="group-title">定圧（P一定）</span>
+          <div class="btn-pair">
+            <button id="btnVUp" class="btn btn-step btn-isobaric">→ V+1</button>
+            <button id="btnVDown" class="btn btn-step btn-isobaric">← V−1</button>
+          </div>
+        </div>
+
+        <div class="control-group group-isothermal">
+          <span class="group-title">等温（T一定）</span>
+          <div class="btn-pair">
+            <button id="btnIsoExpand" class="btn btn-step btn-isothermal">↘ 膨張</button>
+            <button id="btnIsoCompress" class="btn btn-step btn-isothermal">↖ 圧縮</button>
+          </div>
+        </div>
+
+        <div class="control-group group-adiabatic">
+          <span class="group-title">断熱（Q=0）</span>
+          <div class="btn-pair">
+            <button id="btnAdiaExpand" class="btn btn-step btn-adiabatic">↘ 膨張</button>
+            <button id="btnAdiaCompress" class="btn btn-step btn-adiabatic">↖ 圧縮</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
