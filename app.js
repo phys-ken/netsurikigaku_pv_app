@@ -56,6 +56,9 @@
     btnUndo: document.getElementById('btnUndo'),
     btnReset: document.getElementById('btnReset'),
     processTag: document.getElementById('processTag'),
+    modeSchematic: document.getElementById('modeSchematic'),
+    modeReal: document.getElementById('modeReal'),
+    modeMarble: document.getElementById('modeMarble'),
     valP: document.getElementById('valP'),
     valV: document.getElementById('valV'),
     valT: document.getElementById('valT'),
@@ -133,6 +136,8 @@
   // ===== 状態 =====
   let current = { P: 1, V: 1 };
   let steps = [];
+  let activePresetKey = ''; // '' | 'rect_basic' | 'otto' | 'diesel' | 'stirling' | 'carnot' ...
+  let engineViewMode = 'schematic'; // 'schematic' | 'real' | 'marble'
   let rightViewMode = 'bar'; // 'bar' | 'table'
   let activeStepIndex = -1;
   let effHighlightMode = false; // ② 熱効率タップ時のハイライト＋計算式表示
@@ -341,6 +346,12 @@
   function addStep(to, type, animate = true) {
     stopEngine();
     setEffHighlight(false);
+    // 手動操作が入ったら任意サイクル扱い（スターリング専用ビー玉モードは実機図に戻す）
+    if (activePresetKey) {
+      activePresetKey = '';
+      if (engineViewMode === 'marble') setEngineViewMode('real');
+      syncEngineModeTabs();
+    }
     const moveFrom = { ...current };
     const prev = steps[steps.length - 1];
     let step;
@@ -394,7 +405,7 @@
     anim.type = step.type;
     anim.fullStep = step;
     anim.progress = 0;
-    anim.durationMs = Math.max(350, (step.arcLen * PLAY_SEC_PER_UNIT * 1000) / engine.speed);
+    anim.durationMs = Math.max(350, ((step.realDurSec || (step.arcLen * PLAY_SEC_PER_UNIT)) * 1000) / engine.speed);
     anim.startTime = performance.now();
 
     renderProcessNav();
@@ -425,6 +436,9 @@
     stopEngine();
     setEffHighlight(false);
     steps = [];
+    activePresetKey = '';
+    if (engineViewMode === 'marble') engineViewMode = 'schematic';
+    syncEngineModeTabs();
     current = { P: startP, V: startV };
     anim.active = false;
     activeStepIndex = -1;
@@ -462,41 +476,40 @@
         { to: { P: 2, V: 2 }, type: 'isobaric' },
       ],
     },
-    // オットーサイクル：断熱圧縮 → 定積加熱 → 断熱膨張 → 定積冷却
+    // オットーサイクル：断熱圧縮 → 定積加熱（点火爆発） → 断熱膨張 → 定積冷却（排気）
     otto: {
       start: { P: 1, V: 4 },
       moves: [
-        { to: { P: 1 * Math.pow(4 / 2, GAMMA), V: 2 }, type: 'adiabatic' },
-        { to: { P: 6, V: 2 }, type: 'isochoric' },
-        { to: { P: 6 * Math.pow(2 / 4, GAMMA), V: 4 }, type: 'adiabatic' },
-        { to: { P: 1, V: 4 }, type: 'isochoric' },
+        { to: { P: 1 * Math.pow(4 / 2, GAMMA), V: 2 }, type: 'adiabatic', realDurSec: 1.4 },
+        { to: { P: 6, V: 2 }, type: 'isochoric', realDurSec: 0.55 },
+        { to: { P: 6 * Math.pow(2 / 4, GAMMA), V: 4 }, type: 'adiabatic', realDurSec: 1.4 },
+        { to: { P: 1, V: 4 }, type: 'isochoric', realDurSec: 0.7 },
       ],
     },
-    // ディーゼルサイクル：断熱圧縮 → 定圧加熱 → 断熱膨張 → 定積冷却
+    // ディーゼルサイクル：断熱圧縮 → 定圧加熱（燃料噴射） → 断熱膨張 → 定積冷却（排気）
     diesel: (() => {
       const pA = 1, vA = 5;
-      const vB = 2, pB = pA * Math.pow(vA / vB, GAMMA); // ≈ 4.605
+      const vB = 2, pB = pA * Math.pow(vA / vB, GAMMA);
       const vC = 3.2, pC = pB;
-      const vD = vA, pD = pC * Math.pow(vC / vD, GAMMA); // ≈ 2.186
+      const vD = vA, pD = pC * Math.pow(vC / vD, GAMMA);
       return {
         start: { P: pA, V: vA },
         moves: [
-          { to: { P: pB, V: vB }, type: 'adiabatic' },
-          { to: { P: pC, V: vC }, type: 'isobaric' },
-          { to: { P: pD, V: vD }, type: 'adiabatic' },
-          { to: { P: pA, V: vA }, type: 'isochoric' },
+          { to: { P: pB, V: vB }, type: 'adiabatic', realDurSec: 1.4 },
+          { to: { P: pC, V: vC }, type: 'isobaric',  realDurSec: 1.05 },
+          { to: { P: pD, V: vD }, type: 'adiabatic', realDurSec: 1.25 },
+          { to: { P: pA, V: vA }, type: 'isochoric', realDurSec: 0.7 },
         ],
       };
     })(),
     // スターリングサイクル：定積加熱 → 等温膨張(PV=12) → 定積冷却 → 等温圧縮(PV=6)
-    // 全4頂点が整数格子点 (3,2) → (6,2) → (2,6) → (1,6) → (3,2)
     stirling: {
       start: { P: 3, V: 2 },
       moves: [
-        { to: { P: 6, V: 2 }, type: 'isochoric' },
-        { to: { P: 2, V: 6 }, type: 'isothermal' },
-        { to: { P: 1, V: 6 }, type: 'isochoric' },
-        { to: { P: 3, V: 2 }, type: 'isothermal' },
+        { to: { P: 6, V: 2 }, type: 'isochoric',  realDurSec: 1.1 },
+        { to: { P: 2, V: 6 }, type: 'isothermal', realDurSec: 1.5 },
+        { to: { P: 1, V: 6 }, type: 'isochoric',  realDurSec: 1.1 },
+        { to: { P: 3, V: 2 }, type: 'isothermal', realDurSec: 1.5 },
       ],
     },
     // カルノーサイクル：等温膨張 → 断熱膨張 → 等温圧縮 → 断熱圧縮
@@ -511,10 +524,10 @@
       return {
         start: { P: pA, V: vA },
         moves: [
-          { to: { P: pB, V: vB }, type: 'isothermal' },
-          { to: { P: pC, V: vC }, type: 'adiabatic' },
-          { to: { P: pD, V: vD }, type: 'isothermal' },
-          { to: { P: pA, V: vA }, type: 'adiabatic' },
+          { to: { P: pB, V: vB }, type: 'isothermal', realDurSec: 1.4 },
+          { to: { P: pC, V: vC }, type: 'adiabatic',  realDurSec: 1.2 },
+          { to: { P: pD, V: vD }, type: 'isothermal', realDurSec: 1.4 },
+          { to: { P: pA, V: vA }, type: 'adiabatic',  realDurSec: 1.2 },
         ],
       };
     })(),
@@ -526,12 +539,21 @@
     stopEngine();
     setEffHighlight(false);
     steps = [];
+    activePresetKey = key;
     current = { ...preset.start };
     for (const m of preset.moves) {
       const step = calcStepPhysics(current, m.to, m.type);
+      if (m.realDurSec) step.realDurSec = m.realDurSec;
       steps.push(step);
       current = { ...m.to };
     }
+    // 実用エンジン系プリセットは自動で「実機図」に切替（いつでも模式図・ビー玉へ切替可）
+    if (['otto', 'diesel', 'stirling', 'carnot'].includes(key)) {
+      engineViewMode = 'real';
+    } else if (engineViewMode === 'marble') {
+      engineViewMode = 'schematic';
+    }
+    syncEngineModeTabs();
     anim.active = false;
     activeStepIndex = 0;
     const last = steps[steps.length - 1];
@@ -539,6 +561,23 @@
     liveEnergy = { Q: last.Q, dU: last.dU, W: last.W, label: stepLabel(steps.length - 1) };
     updateUI();
     startEngine();
+  }
+
+  function setEngineViewMode(mode) {
+    if (mode === 'marble' && activePresetKey !== 'stirling') return;
+    engineViewMode = mode;
+    syncEngineModeTabs();
+  }
+
+  function syncEngineModeTabs() {
+    const isStirling = activePresetKey === 'stirling';
+    ui.modeMarble.classList.toggle('hidden', !isStirling);
+    ui.modeSchematic.classList.toggle('active', engineViewMode === 'schematic');
+    ui.modeReal.classList.toggle('active', engineViewMode === 'real');
+    ui.modeMarble.classList.toggle('active', engineViewMode === 'marble');
+    ui.modeSchematic.setAttribute('aria-selected', String(engineViewMode === 'schematic'));
+    ui.modeReal.setAttribute('aria-selected', String(engineViewMode === 'real'));
+    ui.modeMarble.setAttribute('aria-selected', String(engineViewMode === 'marble'));
   }
 
   // ===== 再生コントロール =====
@@ -1209,6 +1248,51 @@
     const V = displayState.V;
     const PV = P * V;
 
+    // 気体分子の運動更新（模式図・実機図で共有）
+    const speedFactor = (0.35 + Math.sqrt(PV) * 0.36) * (engine.playing ? Math.min(2.5, 0.7 + engine.speed * 0.28) : 1);
+    for (const p of particles) {
+      p.nx += p.vx * speedFactor * dtSec;
+      p.ny += p.vy * speedFactor * dtSec;
+      if (p.nx < 0.04) { p.nx = 0.04; p.vx = Math.abs(p.vx); }
+      if (p.nx > 0.96) { p.nx = 0.96; p.vx = -Math.abs(p.vx); }
+      if (p.ny < 0.05) { p.ny = 0.05; p.vy = Math.abs(p.vy); }
+      if (p.ny > 0.95) { p.ny = 0.95; p.vy = -Math.abs(p.vy); }
+    }
+
+    // 実機図 / ビー玉モードの場合は EngineRenderer へ委譲
+    if (engineViewMode !== 'schematic' && window.EngineRenderer) {
+      let vMin = 1, vMax = 6;
+      if (steps.length > 0) {
+        const vs = steps.flatMap(s => [s.from.V, s.to.V]);
+        vMin = Math.min(...vs);
+        vMax = Math.max(...vs);
+        if (vMax - vMin < 0.5) { vMin = 1; vMax = 6; }
+      }
+      const isMoving = anim.active || engine.playing;
+      const stepIndex = engine.playing ? engine.stepIndex : (anim.active ? anim.stepIndex : Math.max(0, activeStepIndex));
+      const stepProgress = engine.playing ? engine.progress : (anim.active ? anim.progress : 1);
+      const rState = {
+        w: CYL_W, h: CYL_H,
+        P, V, type: displayState.type,
+        Q: displayState.Q, dU: displayState.dU, W: displayState.W,
+        isMoving, stepIndex, stepProgress,
+        particles, nowMs, vMin, vMax,
+      };
+
+      if (engineViewMode === 'marble' && activePresetKey === 'stirling') {
+        window.EngineRenderer.drawMarbleStirling(ctx, rState);
+      } else if (activePresetKey === 'otto') {
+        window.EngineRenderer.drawOttoEngine(ctx, rState);
+      } else if (activePresetKey === 'diesel') {
+        window.EngineRenderer.drawDieselEngine(ctx, rState);
+      } else if (activePresetKey === 'stirling') {
+        window.EngineRenderer.drawStirlingBeta(ctx, rState);
+      } else {
+        window.EngineRenderer.drawGenericCrank(ctx, rState);
+      }
+      return;
+    }
+
     const cylW = 142;
     const cylX = (w - cylW) / 2;
     const cylBottom = 276;
@@ -1243,19 +1327,9 @@
     }
     ctx.restore();
 
-    const speedFactor = (0.35 + Math.sqrt(PV) * 0.36) * (engine.playing ? Math.min(2.5, 0.7 + engine.speed * 0.28) : 1);
     const radius = 4;
     ctx.fillStyle = particleColor;
-
     for (const p of particles) {
-      p.nx += p.vx * speedFactor * dtSec;
-      p.ny += p.vy * speedFactor * dtSec;
-
-      if (p.nx < 0.04) { p.nx = 0.04; p.vx = Math.abs(p.vx); }
-      if (p.nx > 0.96) { p.nx = 0.96; p.vx = -Math.abs(p.vx); }
-      if (p.ny < 0.05) { p.ny = 0.05; p.vy = Math.abs(p.vy); }
-      if (p.ny > 0.95) { p.ny = 0.95; p.vy = -Math.abs(p.vy); }
-
       const px = cylX + 6 + p.nx * (cylW - 12);
       const py = pistonBottomY + 6 + p.ny * Math.max(12, gasH - 12);
       ctx.beginPath();
@@ -1500,6 +1574,9 @@
   });
 
   // ===== イベントリスナー =====
+  ui.modeSchematic.addEventListener('click', () => setEngineViewMode('schematic'));
+  ui.modeReal.addEventListener('click', () => setEngineViewMode('real'));
+  ui.modeMarble.addEventListener('click', () => setEngineViewMode('marble'));
   ui.tabBar.addEventListener('click', () => setRightView('bar'));
   ui.tabTable.addEventListener('click', () => setRightView('table'));
   ui.btnEffDetail.addEventListener('click', () => setEffHighlight(!effHighlightMode));
@@ -1610,7 +1687,8 @@
 
     if (engine.playing && steps.length > 0) {
       const currentStep = steps[engine.stepIndex];
-      const stepDurSec = (currentStep.arcLen * PLAY_SEC_PER_UNIT) / engine.speed;
+      const baseDurSec = currentStep.realDurSec || (currentStep.arcLen * PLAY_SEC_PER_UNIT);
+      const stepDurSec = baseDurSec / engine.speed;
       engine.progress += dtSec / stepDurSec;
 
       if (engine.progress >= 1) {

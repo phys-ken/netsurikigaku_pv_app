@@ -29,10 +29,14 @@
   </header>
 
   <main class="app-main">
-    <!-- 左上：シリンダー＆ピストン -->
+    <!-- 左上：シリンダー＆エンジン表示（模式図 / 実機図 / ビー玉） -->
     <section class="pane cylinder-panel">
-      <div class="pane-head">
-        <h2>シリンダー</h2>
+      <div class="pane-head cyl-head">
+        <div class="view-toggle" role="tablist" aria-label="機関の表示切替">
+          <button type="button" id="modeSchematic" class="view-toggle-btn active" role="tab" aria-selected="true">模式図</button>
+          <button type="button" id="modeReal" class="view-toggle-btn" role="tab" aria-selected="false">実機図</button>
+          <button type="button" id="modeMarble" class="view-toggle-btn hidden" role="tab" aria-selected="false">ビー玉</button>
+        </div>
         <span id="processTag" class="process-tag tag-idle">初期状態</span>
       </div>
       <div class="canvas-wrap cylinder-wrap" id="cylinderWrap">
@@ -191,6 +195,7 @@
     </section>
   </main>
 
+  <script src="engines.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
