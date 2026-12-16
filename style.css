@@ -164,6 +164,14 @@ body {
   background: #eaeef2;
 }
 
+.github-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  text-decoration: none;
+  padding: 0 8px;
+}
+
 .btn-primary {
   background: #1f2328;
   color: #ffffff;
@@ -894,6 +902,14 @@ body {
 
   .btn-ghost {
     height: 26px;
+  }
+
+  .github-link {
+    padding: 0 6px;
+  }
+
+  .github-link-text {
+    display: none;
   }
 
   .app-main {
